@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: ff-likes-api
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    envVars:
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: TOKENS_RAW_URL
+        value: https://raw.githubusercontent.com/vijxzz/ff-token-manager/main/ACCOUNT/shappno_account.json
