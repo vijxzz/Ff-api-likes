@@ -29,7 +29,7 @@ RAW_URL = os.environ.get(
 )
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 
-# Default config from the shared script (can be overridden in Render Environment)
+# Default config (can be overridden in Render Environment)
 DEFAULT_OB_VERSION = os.environ.get("FF_RELEASE_VERSION", "OB56")
 AES_KEY = os.environ.get("FF_AES_KEY", "4>!?DMF*4U+:T$.4").encode("utf-8")
 AES_IV = os.environ.get("FF_AES_IV", "tru1*eN!tIC.b}j~").encode("utf-8")
@@ -193,6 +193,7 @@ def home():
             "endpoints": {
                 "/tokens": "Check valid unexpired JWT count (optional ?region=IND&refresh=1)",
                 "/like": "Send likes (?uid=123456789&server_name=IND&limit=30)",
+                "/debug-like": "Inspect raw LikeProfile response (?uid=715531855&server_name=IND)",
                 "/reset-cache": "Clear daily like cache and GitHub token cache",
             },
         }
@@ -323,6 +324,56 @@ def like():
             "already_used_today": len(already_sent),
             "available_remaining": len([t for t in valid if t["uid"] not in already_sent]),
             "status": 1 if like_given != 0 else 2,
+        }
+    )
+
+
+@app.route("/debug-like")
+def debug_like():
+    target_uid = request.args.get("uid", "").strip()
+    region = request.args.get("server_name", "IND").upper()
+    if not target_uid or not target_uid.isdigit():
+        return jsonify({"error": "Provide ?uid=715531855&server_name=IND"}), 400
+
+    server_url = REGION_TO_SERVER.get(region)
+    if not server_url:
+        return jsonify({"error": f"Invalid server. Use: {list(REGION_TO_SERVER.keys())}"}), 400
+
+    valid = get_valid_tokens(region=region)
+    if not valid:
+        return jsonify({"error": "No valid tokens"}), 500
+
+    sender = valid[0]
+    rel_ver = _extract_release_version(sender["jwt"])
+    before_info, before_err = get_player_info(target_uid, server_url, sender["jwt"], rel_ver)
+
+    like_url = f"{server_url.rstrip('/')}/LikeProfile"
+    edata = _create_like_payload(target_uid, region)
+    headers = {
+        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 9; ASUS_Z01QD Build/PI)",
+        "Authorization": f"Bearer {sender['jwt']}",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-GA": "v1 1",
+        "X-Unova": "1",
+        "ReleaseVersion": rel_ver,
+    }
+    resp = requests.post(like_url, data=edata, headers=headers, verify=False, timeout=10)
+
+    after_info, after_err = get_player_info(target_uid, server_url, sender["jwt"], rel_ver)
+    return jsonify(
+        {
+            "sender_uid": sender["uid"],
+            "sender_jwt_claims": _decode_jwt_payload(sender["jwt"]),
+            "release_version_sent": rel_ver,
+            "like_url": like_url,
+            "http_status": resp.status_code,
+            "resp_len": len(resp.content),
+            "resp_hex": resp.content.hex()[:200],
+            "resp_text": resp.text[:200],
+            "before_info": before_info,
+            "before_err": before_err,
+            "after_info": after_info,
+            "after_err": after_err,
         }
     )
 
